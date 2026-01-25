@@ -18,18 +18,22 @@ class FundingRateCalculator:
         self.api_url = "https://www.binance.com/bapi/futures/v1/public/future/common/get-funding-rate-history"
         self.symbol = symbol
 
-    def get_earliest_price(self, max_records=1000):
+    def get_price_at_date(self, target_date=None, max_records=1000):
         """
-        获取历史数据中最早的标记价格
+        获取指定日期或最早的标记价格
 
         Args:
+            target_date: 目标日期 (datetime对象)，如果为None则返回最早价格
             max_records: 最大获取记录数
 
         Returns:
-            tuple: (最早价格, 最早日期) 或 (None, None)
+            tuple: (价格, 日期) 或 (None, None)
         """
         try:
-            print(f"🔄 正在获取历史数据以确定最早价格...")
+            if target_date:
+                print(f"🔄 正在获取 {target_date.strftime('%Y-%m-%d')} 的价格...")
+            else:
+                print(f"🔄 正在获取历史数据以确定最早价格...")
 
             all_data = []
             page = 1
@@ -58,15 +62,33 @@ class FundingRateCalculator:
             if not all_data:
                 return None, None
 
-            # 找到最早的记录（calcTime最小的）
-            earliest_record = min(all_data, key=lambda x: x['calcTime'])
-            earliest_price = float(earliest_record['markPrice'])
-            earliest_date = datetime.fromtimestamp(earliest_record['calcTime'] / 1000).strftime('%Y-%m-%d %H:%M:%S')
+            # 如果指定了目标日期，找到该日期最接近的记录
+            if target_date:
+                target_timestamp = target_date.timestamp() * 1000  # 转换为毫秒
 
-            return earliest_price, earliest_date
+                # 过滤出目标日期当天或之后的记录
+                filtered_data = [item for item in all_data if item['calcTime'] >= target_timestamp]
+
+                if not filtered_data:
+                    print(f"⚠️  未找到 {target_date.strftime('%Y-%m-%d')} 当天或之后的数据，使用最早的可用数据")
+                    filtered_data = all_data
+
+                # 找到最接近目标日期的记录（时间戳最小的）
+                target_record = min(filtered_data, key=lambda x: x['calcTime'])
+                price = float(target_record['markPrice'])
+                date = datetime.fromtimestamp(target_record['calcTime'] / 1000).strftime('%Y-%m-%d %H:%M:%S')
+
+                return price, date
+            else:
+                # 找到最早的记录（calcTime最小的）
+                earliest_record = min(all_data, key=lambda x: x['calcTime'])
+                earliest_price = float(earliest_record['markPrice'])
+                earliest_date = datetime.fromtimestamp(earliest_record['calcTime'] / 1000).strftime('%Y-%m-%d %H:%M:%S')
+
+                return earliest_price, earliest_date
 
         except Exception as e:
-            print(f"❌ 获取最早价格失败: {e}")
+            print(f"❌ 获取价格失败: {e}")
             return None, None
 
     def fetch_funding_rate_history(self, page=1, rows=100):
@@ -151,7 +173,7 @@ class FundingRateCalculator:
             grouped[month].append(item)
         return dict(sorted(grouped.items()))
 
-    def calculate_statistics(self, position_size, is_short=True, max_records=1000):
+    def calculate_statistics(self, position_size, is_short=True, max_records=1000, start_date=None):
         """
         计算资金费率统计
 
@@ -159,6 +181,7 @@ class FundingRateCalculator:
             position_size: 持仓数量
             is_short: 是否做空
             max_records: 最大获取记录数，默认1000条
+            start_date: 起始日期 (datetime对象)，只计算该日期之后的数据
 
         Returns:
             dict: 统计结果
@@ -201,7 +224,20 @@ class FundingRateCalculator:
             print("❌ 未获取到任何数据")
             return None
 
-        print(f"\n✓ 总共获取 {len(all_data)} 条资金费率记录")
+        # 如果指定了起始日期，过滤数据
+        if start_date:
+            start_timestamp = start_date.timestamp() * 1000  # 转换为毫秒
+            filtered_data = [item for item in all_data if item['calcTime'] >= start_timestamp]
+
+            if not filtered_data:
+                print(f"❌ 在指定日期 {start_date.strftime('%Y-%m-%d')} 之后没有找到数据")
+                return None
+
+            print(f"\n✓ 过滤后获取 {len(filtered_data)} 条记录 (从 {start_date.strftime('%Y-%m-%d')} 开始)")
+            all_data = filtered_data
+        else:
+            print(f"\n✓ 总共获取 {len(all_data)} 条资金费率记录")
+
         print(f"📊 开始计算收益...\n")
 
         # 计算每条记录的费用
@@ -226,7 +262,8 @@ class FundingRateCalculator:
             'monthly': monthly_stats,
             'position_size': position_size,
             'is_short': is_short,
-            'symbol': self.symbol
+            'symbol': self.symbol,
+            'start_date': start_date
         }
 
     def print_report(self, stats):
@@ -246,16 +283,26 @@ class FundingRateCalculator:
         print(f"持仓数量: {stats['position_size']} {coin_name}")
         print(f"持仓方向: {position_direction}")
         print(f"数据条数: {len(stats['all_data'])} 条")
+
+        # 显示起始日期（如果有）
+        if stats.get('start_date'):
+            print(f"统计起始日期: {stats['start_date'].strftime('%Y-%m-%d')}")
+
         print("=" * 70)
 
         # 每日统计
         print(f"\n【每日统计】")
         print("-" * 70)
+        print(f"{'日期':<12} {'收益(USDT)':<15} {'结算次数':<10} {'首条价格(USDT)':<15}")
+        print("-" * 70)
         daily_total = 0
         for date, items in stats['daily'].items():
             daily_fee = sum(item['fee'] for item in items)
             daily_total += daily_fee
-            print(f"{date}: {daily_fee:+.4f} USDT ({len(items)}次结算)")
+            # 获取当天第一条数据的价格（按时间戳排序）
+            first_item = min(items, key=lambda x: x['calcTime'])
+            first_price = float(first_item['markPrice'])
+            print(f"{date:<12} {daily_fee:+14.4f} {len(items):<10} {first_price:<15.4f}")
 
         # 每周统计
         print(f"\n【每周统计】")
@@ -310,6 +357,20 @@ def main():
     # 创建计算器实例
     calculator = FundingRateCalculator(symbol=symbol)
 
+    # 询问是否指定起始日期（提前询问，用于价格计算）
+    print(f"\n是否指定统计起始日期？")
+    date_input = input("请输入起始日期 (格式: YYYY-MM-DD，直接回车计算全部): ").strip()
+
+    start_date = None
+    if date_input:
+        try:
+            # 解析日期
+            start_date = datetime.strptime(date_input, "%Y-%m-%d")
+            print(f"✓ 将从 {start_date.strftime('%Y-%m-%d')} 开始统计")
+        except ValueError:
+            print("❌ 日期格式错误，将统计全部数据")
+            start_date = None
+
     # 选择输入方式
     print(f"\n请选择输入方式:")
     print(f"1. 输入持仓数量 ({coin_name})")
@@ -340,18 +401,24 @@ def main():
                 print("❌ 投入金额必须大于0")
                 return
 
-            # 获取最早的历史价格
-            earliest_price, earliest_date = calculator.get_earliest_price(max_records=1000)
+            # 根据起始日期获取对应的价格
+            # 如果指定了起始日期，使用该日期的价格；否则使用最早的价格
+            price, price_date = calculator.get_price_at_date(target_date=start_date, max_records=1000)
 
-            if earliest_price is None:
-                print("❌ 无法获取历史价格，请稍后重试")
+            if price is None:
+                print("❌ 无法获取价格，请稍后重试")
                 return
 
             # 计算持仓数量
-            position_size = investment_amount / earliest_price
+            position_size = investment_amount / price
 
-            print(f"✓ 最早记录日期: {earliest_date}")
-            print(f"✓ 最早标记价格: {earliest_price:.4f} USDT")
+            if start_date:
+                print(f"✓ 使用日期: {price_date}")
+                print(f"✓ 该日期标记价格: {price:.4f} USDT")
+            else:
+                print(f"✓ 最早记录日期: {price_date}")
+                print(f"✓ 最早标记价格: {price:.4f} USDT")
+
             print(f"✓ 计算得到持仓数量: {position_size:.4f} {coin_name}")
             print(f"✓ 持仓价值: {investment_amount:.2f} USDT")
 
@@ -363,7 +430,12 @@ def main():
         return
 
     # 计算统计数据 (做空，最多1000条记录)
-    stats = calculator.calculate_statistics(position_size, is_short=True, max_records=1000)
+    stats = calculator.calculate_statistics(
+        position_size,
+        is_short=True,
+        max_records=1000,
+        start_date=start_date
+    )
 
     # 打印报告
     if stats:
