@@ -18,6 +18,57 @@ class FundingRateCalculator:
         self.api_url = "https://www.binance.com/bapi/futures/v1/public/future/common/get-funding-rate-history"
         self.symbol = symbol
 
+    def get_earliest_price(self, max_records=1000):
+        """
+        获取历史数据中最早的标记价格
+
+        Args:
+            max_records: 最大获取记录数
+
+        Returns:
+            tuple: (最早价格, 最早日期) 或 (None, None)
+        """
+        try:
+            print(f"🔄 正在获取历史数据以确定最早价格...")
+
+            all_data = []
+            page = 1
+            rows = 100
+
+            while True:
+                result = self.fetch_funding_rate_history(page=page, rows=rows)
+
+                if not result or 'data' not in result:
+                    break
+
+                data = result.get('data', [])
+                total = result.get('total', 0)
+
+                if not data:
+                    break
+
+                all_data.extend(data)
+
+                # 判断是否还有下一页或已达到最大记录数
+                if len(all_data) >= total or len(all_data) >= max_records:
+                    break
+
+                page += 1
+
+            if not all_data:
+                return None, None
+
+            # 找到最早的记录（calcTime最小的）
+            earliest_record = min(all_data, key=lambda x: x['calcTime'])
+            earliest_price = float(earliest_record['markPrice'])
+            earliest_date = datetime.fromtimestamp(earliest_record['calcTime'] / 1000).strftime('%Y-%m-%d %H:%M:%S')
+
+            return earliest_price, earliest_date
+
+        except Exception as e:
+            print(f"❌ 获取最早价格失败: {e}")
+            return None, None
+
     def fetch_funding_rate_history(self, page=1, rows=100):
         """
         获取资金费率历史数据
@@ -256,18 +307,60 @@ def main():
     # 从交易对中提取币种名称（用于显示）
     coin_name = symbol.replace("USDT", "").replace("BUSD", "")
 
-    # 用户输入持仓数量
-    try:
-        position_size = float(input(f"请输入持仓数量 ({coin_name}): "))
-        if position_size <= 0:
-            print("❌ 持仓数量必须大于0")
-            return
-    except ValueError:
-        print("❌ 输入无效，请输入数字")
-        return
-
     # 创建计算器实例
     calculator = FundingRateCalculator(symbol=symbol)
+
+    # 选择输入方式
+    print(f"\n请选择输入方式:")
+    print(f"1. 输入持仓数量 ({coin_name})")
+    print(f"2. 输入投入金额 (USDT)")
+
+    choice = input("请选择 (1 或 2，直接回车默认为 1): ").strip()
+    if not choice:
+        choice = "1"
+
+    position_size = 0
+
+    if choice == "1":
+        # 直接输入持仓数量
+        try:
+            position_size = float(input(f"请输入持仓数量 ({coin_name}): "))
+            if position_size <= 0:
+                print("❌ 持仓数量必须大于0")
+                return
+        except ValueError:
+            print("❌ 输入无效，请输入数字")
+            return
+
+    elif choice == "2":
+        # 输入投入金额，自动计算持仓数量
+        try:
+            investment_amount = float(input(f"请输入投入金额 (USDT): "))
+            if investment_amount <= 0:
+                print("❌ 投入金额必须大于0")
+                return
+
+            # 获取最早的历史价格
+            earliest_price, earliest_date = calculator.get_earliest_price(max_records=1000)
+
+            if earliest_price is None:
+                print("❌ 无法获取历史价格，请稍后重试")
+                return
+
+            # 计算持仓数量
+            position_size = investment_amount / earliest_price
+
+            print(f"✓ 最早记录日期: {earliest_date}")
+            print(f"✓ 最早标记价格: {earliest_price:.4f} USDT")
+            print(f"✓ 计算得到持仓数量: {position_size:.4f} {coin_name}")
+            print(f"✓ 持仓价值: {investment_amount:.2f} USDT")
+
+        except ValueError:
+            print("❌ 输入无效，请输入数字")
+            return
+    else:
+        print("❌ 无效的选择")
+        return
 
     # 计算统计数据 (做空，最多1000条记录)
     stats = calculator.calculate_statistics(position_size, is_short=True, max_records=1000)
