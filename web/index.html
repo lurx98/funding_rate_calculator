@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>Funding Lab · 资金费模拟</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/lucide.min.js"></script>
+  <script defer src="vendor/chart.umd.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="Funding Lab 首页"><span class="brand-icon"><i data-lucide="chart-no-axes-combined"></i></span>Funding <strong>Lab</strong></a>
+    <span class="top-divider"></span><span class="workspace">资金费研究工作台</span>
+    <div class="top-right"><span class="demo-badge"><span></span>币安历史数据</span><span class="version">FUNDING LAB / 01</span></div>
+  </header>
+  <main>
+    <div class="page-heading"><div><div class="eyebrow">FUNDING SIMULATOR</div><h1>资金费模拟</h1></div><div class="heading-meta"><i data-lucide="flask-conical"></i> 模拟账户 <span>/</span> USDT 本位</div></div>
+    <div class="layout">
+      <aside class="parameters">
+        <form id="simulation-form">
+          <div class="section-heading"><h2><i data-lucide="sliders-horizontal"></i>模拟设置</h2><button class="icon-button" type="button" id="reset" title="重置模拟设置" aria-label="重置模拟设置"><i data-lucide="rotate-ccw"></i></button></div>
+          <label for="symbol">合约品种</label>
+          <div class="input-unit"><input id="symbol" type="text" value="XAG" placeholder="例如 SOL" maxlength="34" autocomplete="off" autocapitalize="characters" spellcheck="false" required><span>USDT</span></div>
+          <label>持仓方向</label>
+          <div class="segmented direction" id="direction" role="group" aria-label="持仓方向"><button type="button" data-value="short" aria-pressed="true"><i data-lucide="arrow-down-right"></i>做空</button><button type="button" data-value="long" aria-pressed="false"><i data-lucide="arrow-up-right"></i>做多</button></div>
+          <div class="field-title"><label for="start">模拟区间</label><span>UTC+8</span></div>
+          <div class="date-fields"><input type="date" id="start" required aria-label="开始日期"><span>至</span><input type="date" id="end" required aria-label="结束日期"></div>
+          <div class="quick-ranges" role="group" aria-label="快捷时间范围"><button type="button" data-days="7">近 7 天</button><button type="button" data-days="30" aria-pressed="true">近 30 天</button><button type="button" data-days="90">近 90 天</button></div>
+          <div class="form-divider"></div>
+          <div class="segmented" id="input-mode" role="group" aria-label="仓位输入方式"><button type="button" data-value="amount" aria-pressed="true">按投入金额</button><button type="button" data-value="quantity" aria-pressed="false">按持仓数量</button></div>
+          <label for="capital" id="capital-label">模拟投入</label><div class="input-unit"><input id="capital" type="number" min="0.00000001" max="1000000000" step="any" value="10000" required><span id="capital-unit">USDT</span></div>
+          <div class="field-title"><label for="entry-price">模拟开仓价</label><label class="checkbox-label"><input type="checkbox" id="custom-price">自定义</label></div>
+          <div class="input-unit"><input id="entry-price" type="number" min="0.00000001" step="any" readonly aria-label="模拟开仓价"><span>USDT</span></div>
+          <div class="field-note" id="price-note">起始结算标记价格</div>
+          <dl class="position-summary"><div><dt>模拟持仓数量</dt><dd id="position-preview">—</dd></div><div><dt>开仓名义价值</dt><dd id="notional-preview">—</dd></div></dl>
+          <p class="form-error" id="form-error" role="alert" hidden></p>
+          <button class="primary-button" id="calculate" type="submit"><i data-lucide="play"></i>开始模拟</button>
+          <p class="pending" id="pending" aria-live="polite">正在连接服务端…</p>
+        </form>
+        <div class="scope"><i data-lucide="notebook-pen"></i><div><strong>计算口径</strong><p>固定数量持仓 · 不复投<br>资金费 + 价格盈亏</p></div></div>
+      </aside>
+      <div class="result-empty" id="result-empty"><i data-lucide="chart-no-axes-combined"></i><h2 id="empty-title">尚无模拟结果</h2><span>USDT 本位 · 资金费收支</span></div>
+      <div class="results" id="results" hidden>
+        <div class="result-status" id="result-status" role="status" hidden></div>
+        <div class="result-heading"><div class="instrument"><span class="asset-icon" id="asset-icon">Ag</span><div><h2 id="result-symbol">XAG / USDT</h2><span id="result-position">做空 · 固定数量持仓</span></div></div><button class="secondary-button" id="export" type="button"><i data-lucide="download"></i>导出明细</button></div>
+        <div class="coverage"><div><i data-lucide="database"></i><span id="coverage-range"></span></div><span id="coverage-count"></span></div>
+        <div class="metrics" aria-live="polite">
+          <div class="metric primary-metric"><span>累计资金费收入 <i data-lucide="coins"></i></span><div><strong id="total-fee"></strong><small>USDT</small></div><p id="total-caption"></p></div>
+          <div class="metric"><span>资金费收益率</span><div><strong id="return-rate"></strong></div><p>相对开仓名义价值</p></div>
+          <div class="metric"><span>平均每日收入</span><div><strong id="daily-average"></strong><small>USDT</small></div><p id="days-caption"></p></div>
+          <div class="metric"><span>收入结算占比</span><div><strong id="positive-ratio"></strong></div><p id="positive-caption"></p></div>
+        </div>
+        <section class="pnl-section" aria-labelledby="pnl-heading" aria-live="polite">
+          <div class="section-heading"><h2 id="pnl-heading">仓位盈亏</h2><span class="pnl-time" id="pnl-time"></span></div>
+          <dl class="price-comparison">
+            <div><dt>模拟开仓价 <small>USDT</small></dt><dd id="pnl-opening-price"></dd></div>
+            <div><dt>期末标记价 <small>USDT</small></dt><dd id="pnl-end-price"></dd></div>
+            <div><dt>价格变化 <small>USDT</small></dt><dd id="pnl-price-change"></dd></div>
+          </dl>
+          <div class="pnl-metrics">
+            <div class="metric"><span>价格盈亏</span><div><strong id="price-pnl"></strong><small>USDT</small></div><p id="position-status"></p></div>
+            <div class="metric"><span>合计盈亏</span><div><strong id="combined-pnl"></strong><small>USDT</small></div><p id="combined-status"></p></div>
+          </div>
+          <div class="pnl-footer"><span>价格盈亏 + 累计资金费</span><span>未计手续费</span></div>
+        </section>
+        <section class="chart-section">
+          <div class="section-heading chart-heading"><div><h2 id="chart-title">累计资金费收入</h2><p id="chart-subtitle">USDT</p></div><div class="segmented compact" id="chart-mode" role="group" aria-label="图表指标"><button data-value="cumulative" type="button" aria-pressed="true">累计收入</button><button data-value="daily" type="button" aria-pressed="false">每日收支</button><button data-value="rate" type="button" aria-pressed="false">资金费率</button></div></div>
+          <div class="chart-wrap" id="chart-wrap"><canvas id="chart" role="img" aria-label="资金费收入图表"></canvas><div class="chart-tooltip" id="chart-tooltip" hidden></div></div>
+          <div class="chart-footer"><span><span class="legend-dot"></span><span id="chart-legend">累计资金费收入</span></span><span>结算时间 · UTC+8</span></div>
+        </section>
+        <section class="records-section">
+          <div class="section-heading records-heading"><h2>收益明细</h2><div class="segmented compact" id="group-mode" role="group" aria-label="明细分组"><button type="button" data-value="day" aria-pressed="true">每日</button><button type="button" data-value="week" aria-pressed="false">每周</button><button type="button" data-value="month" aria-pressed="false">每月</button><button type="button" data-value="settlement" aria-pressed="false">逐笔结算</button></div></div>
+          <div class="table-scroll"><table><thead><tr><th id="period-label">日期</th><th>结算次数</th><th>首条标记价 <small>USDT</small></th><th>费率合计</th><th>资金费收支 <small>USDT</small></th></tr></thead><tbody id="records"></tbody></table></div>
+          <div class="table-footer"><span id="table-count"></span><div class="pagination"><button class="icon-button" id="previous" type="button" title="上一页" aria-label="上一页"><i data-lucide="chevron-left"></i></button><span id="page-label"></span><button class="icon-button" id="next" type="button" title="下一页" aria-label="下一页"><i data-lucide="chevron-right"></i></button></div></div>
+        </section>
+        <footer class="result-footer"><span>数据源：币安 USDⓈ-M 资金费历史 · UTC+8</span><span>Funding Lab / 模拟研究</span></footer>
+      </div>
+    </div>
+  </main>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

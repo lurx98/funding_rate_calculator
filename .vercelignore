@@ -1,0 +1,15 @@
+.git/
+.venv/
+.vercel/
+**/__pycache__/
+**/*.py[cod]
+**/*.log
+.env
+.env.*
+tests/
+requirements-dev.txt
+Dockerfile
+compose.yaml
+.dockerignore
+README.md
+web/README.md
